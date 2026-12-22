@@ -1,0 +1,10 @@
+{
+  "name": "smart-apm",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": { "start": "node server.js" },
+  "dependencies": {
+    "better-sqlite3": "^12.4.1",
+    "express": "^4.21.2"
+  }
+}

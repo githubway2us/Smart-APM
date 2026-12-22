@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Smart APM Connect</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--p:#c2185b;--l:#fce4ec}*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;font:16px/1.6 Prompt,sans-serif;background:#fff5f8;color:#3d1426}
+header{background:var(--p);color:#fff;padding:10px 16px;display:flex;justify-content:space-between;gap:8px}
+input,select,textarea,button{font:inherit;width:100%;padding:11px;margin:4px 0;border:1px solid #e6a6bd;border-radius:10px;background:#fff;color:inherit}
+button{background:var(--p);color:#fff;border:0;font-weight:600;cursor:pointer}button.alt{background:var(--l);color:var(--p)}
+input[type=checkbox]{width:auto;margin-right:8px}h3{margin:0 0 6px}
+.card{background:#fff;border-radius:14px;padding:14px;margin-bottom:12px;border:1px solid #f6cbd9}
+#auth{max-width:400px;margin:0 auto;padding:24px 14px;text-align:center}#logo{width:120px}
+main{padding:10px 10px 84px;max-width:900px;margin:auto}#map{height:45vh;border-radius:14px;margin-bottom:10px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:6px;background:#fff;border-top:1px solid #f6cbd9;padding:6px 6px calc(6px + env(safe-area-inset-bottom));z-index:1000}
+.big{font-size:2rem;font-weight:600;color:var(--p)}img.ph{width:31%;margin:1%;border-radius:8px}
+#msgs{height:45vh;overflow:auto}.m{background:var(--l);border-radius:10px;padding:6px 10px;margin:6px 0;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<header><b>Smart APM Connect</b><span id="who"></span></header>
+<div id="auth">
+  <img id="logo" src="logo.png" alt="ตรากระทรวง พม." onerror="this.hidden=true">
+  <h3>ระบบงานเยี่ยมบ้าน<br>กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์</h3>
+  <form class="card" id="login">
+    <input name="username" placeholder="ชื่อผู้ใช้" required><input name="password" type="password" placeholder="รหัสผ่าน" required>
+    <button>เข้าสู่ระบบ</button></form>
+  <details><summary>ลงทะเบียน อพม. / เจ้าหน้าที่</summary><form class="card" id="register">
+    <input name="username" placeholder="ชื่อผู้ใช้" required><input name="password" type="password" minlength="8" placeholder="รหัสผ่าน 8 ตัวขึ้นไป" required>
+    <input name="name" placeholder="ชื่อ-นามสกุล" required><input name="phone" type="tel" placeholder="เบอร์โทร"><input name="area" placeholder="ตำบล / อำเภอ">
+    <select name="role"><option value="apm">อพม.</option><option value="mun">เจ้าหน้าที่เทศบาล</option></select>
+    <button>ลงทะเบียน</button></form></details>
+</div>
+<main id="app" hidden><div id="map"></div><div id="view"></div></main>
+<nav id="nav" hidden></nav>
+<script>
+let token, me, staff, map, layer, pin, picked, tab = 'home', users = [], cases = [], chatWith, duty = {};
+const team = new Set(), $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const ROLE = {apm:'อพม.', mun:'เทศบาล', officer:'เจ้าหน้าที่ พมจ.', head:'หัวหน้า', admin:'ผู้ดูแล'};
+const field = () => users.filter(u => ['apm','mun'].includes(u.role) && u.status === 'active');
+const btn = (t, fn, c='') => `<button type="button" class="${c}" onclick="${fn}">${t}</button>`;
+const card = h => `<div class="card">${h}</div>`;
+const mins = since => since ? Math.floor((Date.now() - since) / 60000) : 0;
+
+async function api(url, body) {
+  const r = await fetch('/api/' + url, {method: body ? 'POST' : 'GET',
+    headers: {'Content-Type':'application/json', Authorization: token || ''}, body: body && JSON.stringify(body)});
+  const d = await r.json().catch(() => ({error:'เชื่อมต่อเซิร์ฟเวอร์ผิดพลาด'}));
+  if (!r.ok) { alert(d.error); throw new Error(d.error); }
+  return d;
+}
+$('#register').onsubmit = async e => { e.preventDefault(); await api('register', Object.fromEntries(new FormData(e.target))); e.target.reset(); alert('ลงทะเบียนแล้ว รอผู้ดูแลอนุมัติ'); };
+$('#login').onsubmit = async e => {
+  e.preventDefault();
+  ({token, user: me} = await api('login', Object.fromEntries(new FormData(e.target))));
+  staff = ['admin','officer','head'].includes(me.role);
+  $('#auth').hidden = true; $('#app').hidden = $('#nav').hidden = false;
+  $('#who').textContent = me.name;
+  map = L.map('map').setView([13.82, 100.06], 11);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution:'© OpenStreetMap'}).addTo(map);
+  layer = L.layerGroup().addTo(map);
+  map.on('click', ev => { picked = ev.latlng; pin?.remove(); pin = L.marker(picked).addTo(map); });
+  const tabs = [['home', staff?'ภาพรวม':'สถานะ'], ['jobs','งาน'], ...(staff?[['board','Dashboard'],['new','เคสใหม่']]:[]), ['chat','แชท'], ...(me.role==='admin'?[['dash','รายงาน'],['acc','บัญชี']]:[])];
+  $('#nav').innerHTML = tabs.map(([k,t]) => btn(t, `go('${k}')`, 'alt')).join('');
+  go('home');
+  setInterval(() => { if (tab === 'chat') loadChat(); const el = $('#live'); if (el) el.textContent = mins(duty.since); }, 5000);
+};
+const dot = (x, color, text) => L.circleMarker([x.lat, x.lng], {color, radius:9, fillOpacity:.8}).bindPopup(esc(text)).addTo(layer);
+
+async function go(t) {
+  tab = t; layer.clearLayers();
+  $('#map').hidden = !['home','new'].includes(t);
+  map.invalidateSize();
+  if (staff) [users, cases] = await Promise.all([api('users'), api('cases')]);
+  const plans = await api('plans');
+  let h = '';
+  if (t === 'home' && !staff) {
+    duty = await api('duty');
+    h = card(`<h3>${duty.since ? 'กำลังสแตนด์บาย' : 'ยังไม่ได้สแตนด์บาย'}</h3>
+      ${duty.since ? `<div><span class="big" id="live">${mins(duty.since)}</span> นาที</div>` : '<p>แตะแผนที่เพื่อเลือกจุดประจำพื้นที่ แล้วเริ่มสแตนด์บาย</p>'}
+      <p>รวมวันนี้ ${duty.today} นาที</p>${duty.since ? btn('ยกเลิกการสแตนด์บาย','standby(0)','alt') : btn('เริ่มสแตนด์บาย','standby(1)')}`);
+  }
+  if (t === 'home' && staff) {
+    const on = field().filter(u => u.ready && u.lat != null);
+    on.forEach(u => dot(u, '#15803d', `${u.code} ${u.name}`));
+    cases.filter(c => c.status !== 'ปิดเคส').forEach(c => dot(c, '#c2185b', `${c.code} ${c.problem}`));
+    h = card(`<h3>ผู้ปฏิบัติงานที่พร้อม ${on.length} คน</h3>` + on.map(u => `<div>${esc(u.name)} (${ROLE[u.role]}) ${mins(u.since)} นาที ${esc(u.phone)}</div>`).join(''))
+      + card('<h3>กำลังปฏิบัติงาน</h3>' + (plans.filter(p => !['ปิดเคส','ส่งกลับแก้ไข','รออนุมัติ'].includes(p.status))
+        .map(p => `<div>${esc(p.case_code)}: ${p.team.map(x => esc(x.name)).join(', ')} (${esc(p.status)})</div>`).join('') || 'ยังไม่มี'));
+  }
+  if (t === 'new') h = `<form class="card" onsubmit="addCase(event)"><h3>เพิ่มเคส</h3><p>แตะตำแหน่งบ้านบนแผนที่</p>
+      <select name="source"><option>พม. Care</option><option>1300</option><option>อื่น ๆ</option></select>
+      <input name="problem" placeholder="ประเภทปัญหา" required><input name="area" placeholder="ตำบล / อำเภอ">
+      <textarea name="detail" placeholder="รายละเอียดเคส"></textarea><textarea name="needs" placeholder="ข้อมูลที่ต้องการให้สอบ"></textarea>
+      <label><input type="checkbox" name="urgent">เร่งด่วน</label><button>บันทึกเคส</button></form>`;
+  if (t === 'jobs') {
+    if (staff) {
+      h = card(`<h3>มอบหมายงาน</h3><select id="case">${cases.filter(c => ['รอมอบหมาย','ส่งกลับแก้ไข','ปิดเคส'].includes(c.status))
+          .map(c => `<option value="${c.id}">${c.urgent?'ด่วน ':''}${esc(c.code)} ${esc(c.problem)} (${esc(c.status)})</option>`).join('')}</select>
+        ${btn('ประวัติเคสนี้','showHistory(document.getElementById(`case`).value)','alt')}<div id="hist"></div>
+        ${field().map(u => `<label style="display:block"><input type="checkbox" onchange="this.checked?team.add(${u.id}):team.delete(${u.id})">${esc(u.name)} (${ROLE[u.role]}) ${u.ready?'พร้อม':'ไม่พร้อม'}</label>`).join('')}
+        ${btn('เรียงคนใกล้เคส (20 กม.)','nearest()','alt')}<div id="near"></div>
+        <textarea id="detail" placeholder="แผนงาน / ข้อสั่งการ"></textarea>${btn('ส่งแผน','sendPlan()')}`);
+      team.clear();
+    }
+    h += plans.map(p => {
+      let a = '';
+      if (me.role === 'head' && p.status === 'รออนุมัติ') a = btn('อนุมัติ',`act(${p.id},'approve')`) + btn('ส่งกลับ',`act(${p.id},'reject','note','เหตุผล')`,'alt');
+      if (me.role === 'head' && p.status === 'รอตรวจผล') a = btn('ปิดเคส',`act(${p.id},'close')`) + btn('ติดตามต่อ',`act(${p.id},'follow','next_date','วันนัด (ปปปป-ดด-วว)')`,'alt');
+      if (!staff && ['มอบหมายแล้ว','นัดหมายแล้ว'].includes(p.status)) a = `
+        <label>วันนัด<input type="datetime-local" id="a${p.id}"></label>${btn('บันทึกนัด',`appoint(${p.id})`,'alt')}
+        <textarea id="t${p.id}" placeholder="รายละเอียดการเยี่ยม"></textarea>
+        <label>รูปถ่าย (ไม่เกิน 4)<input type="file" id="f${p.id}" accept="image/*" multiple></label>
+        <label>นัดติดตาม<input type="date" id="n${p.id}"></label>${btn('ส่งผลการเยี่ยม',`report(${p.id},this)`)}`;
+      return card(`<h3>${esc(p.case_code)} ${esc(p.problem)}</h3><b>${esc(p.status)}</b>
+        <div>${esc(p.area)}</div><div>${esc(p.case_detail)}</div><div>ต้องการข้อมูล: ${esc(p.needs)}</div><div>ข้อสั่งการ: ${esc(p.detail)}</div>
+        <div>ทีม: ${p.team.map(x => esc(`${x.name} ${x.phone||''}`)).join(', ')}</div>${p.appoint?`<div>นัด: ${esc(p.appoint)}</div>`:''}${p.note?`<div>หมายเหตุ: ${esc(p.note)}</div>`:''}
+        <a target="_blank" href="https://www.google.com/maps?q=${+p.lat},${+p.lng}">นำทาง</a>
+        ${btn('ประวัติการเยี่ยม',`showHistory(${p.case_id},'h${p.id}')`,'alt')}<div id="h${p.id}"></div>${a}`);
+    }).join('');
+  }
+  if (t === 'chat') {
+    if (staff) chatWith ??= field()[0]?.id;
+    h = card(`<h3>แชทกับศูนย์ควบคุม</h3>${staff ? `<select onchange="chatWith=+this.value;loadChat()">${field().map(u => `<option value="${u.id}" ${u.id===chatWith?'selected':''}>${esc(u.name)}</option>`).join('')}</select>` : ''}
+      <div id="msgs"></div><form onsubmit="send(event)"><input id="text" placeholder="พิมพ์ข้อความ" maxlength="1000" required><button>ส่ง</button></form>`);
+  }
+  if (t === 'acc') h = users.filter(u => u.id !== me.id).map(u => card(`${esc(u.name)} (${esc(u.status)})
+      <select id="r${u.id}">${['apm','mun','officer','head'].map(r => `<option value="${r}" ${u.role===r?'selected':''}>${ROLE[r]}</option>`).join('')}</select>
+      ${btn('อนุมัติ',`setUser(${u.id},'active')`)}${btn('ระงับ',`setUser(${u.id},'suspended')`,'alt')}`)).join('');
+  if (t === 'dash') h = dashForm();
+  if (t === 'board') h = boardView(cases, plans);
+  $('#view').innerHTML = h || card('ยังไม่มีรายการ');
+  if (t === 'dash') makeReport();
+  if (t === 'board') drawBoard();
+  if (t === 'chat') loadChat();
+}
+async function standby(ready) {
+  if (ready && !picked && me.lat == null) return alert('แตะแผนที่เลือกจุดก่อน');
+  await api('me', {ready, lat: picked?.lat, lng: picked?.lng});
+  if (picked) me.lat = picked.lat;
+  go('home');
+}
+async function addCase(e) {
+  e.preventDefault();
+  if (!picked) return alert('แตะตำแหน่งบนแผนที่ก่อน');
+  await api('cases', {...Object.fromEntries(new FormData(e.target)), urgent: e.target.urgent.checked, lat: picked.lat, lng: picked.lng});
+  pin.remove(); picked = null; go('jobs');
+}
+async function nearest() {
+  const list = await api(`cases/${+$('#case').value}/nearest?radius=20`);
+  $('#near').innerHTML = list.map(u => `<div>${esc(u.name)} ${u.km.toFixed(1)} กม. งานค้าง ${u.load}</div>`).join('') || 'ไม่พบผู้พร้อมในรัศมี';
+}
+async function sendPlan() { await api('plans', {case_id: +$('#case').value, team: [...team], detail: $('#detail').value}); go('jobs'); }
+async function showHistory(id, box='hist') {
+  const list = await api(`cases/${+id}/visits`);
+  $('#'+box).innerHTML = list.map(v => `<div class="m"><b>${new Date(v.at).toLocaleString('th-TH')}</b><br>ผู้ปฏิบัติงาน: ${esc(v.code)} ${esc(v.name)}<br>${esc(v.detail)}<div>${v.photos.map(n => `<img class="ph" data-n="${esc(n)}" alt="รูปเยี่ยมเคส">`).join('')}</div></div>`).join('') || 'ยังไม่มีประวัติ';
+  for (const img of document.querySelectorAll(`#${box} img`)) {
+    const r = await fetch('/api/photos/' + img.dataset.n, {headers:{Authorization: token}});
+    if (r.ok) img.src = URL.createObjectURL(await r.blob());
+  }
+}
+async function shrink(file) { // ย่อรูปก่อนส่ง
+  const i = await createImageBitmap(file), k = Math.min(1, 1280 / Math.max(i.width, i.height));
+  const c = document.createElement('canvas'); c.width = i.width * k; c.height = i.height * k;
+  c.getContext('2d').drawImage(i, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', .75);
+}
+async function report(id, b) {
+  b.disabled = true;
+  try {
+    const photos = await Promise.all([...$('#f'+id).files].slice(0, 4).map(shrink));
+    await api(`plans/${id}/visit`, {detail: $('#t'+id).value, next_date: $('#n'+id).value, photos});
+    go('jobs');
+  } finally { b.disabled = false; }
+}
+async function act(id, action, key, q) { const body = {action}; if (key && !(body[key] = prompt(q))) return; await api('plans/'+id, body); go('jobs'); }
+async function appoint(id) { await api('plans/'+id, {action:'appoint', appoint: $('#a'+id).value}); go('jobs'); }
+async function setUser(id, status) { await api('users/'+id, {status, role: $('#r'+id).value}); go('acc'); }
+async function loadChat() {
+  if (staff && !chatWith) return;
+  const list = await api('chat' + (staff ? '?user=' + chatWith : '')), box = $('#msgs');
+  if (!box) return;
+  box.innerHTML = list.map(m => `<div class="m"><b>${esc(m.name)}</b> ${new Date(m.at).toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})}<br>${esc(m.text)}</div>`).join('');
+  box.scrollTop = box.scrollHeight;
+}
+async function send(e) { e.preventDefault(); await api('chat', {text: $('#text').value, user: chatWith}); $('#text').value = ''; loadChat(); }
+</script>
+<script src="report.js"></script>
+<script src="board.js"></script>
+<script src="extra.js"></script>
+<script src="notify.js"></script>
+<script src="calendar.js"></script>
+</body>
+</html>
