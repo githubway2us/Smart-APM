@@ -8,7 +8,7 @@ const ymd = d => d.toLocaleDateString('sv-SE');
 let month = new Date(), items = [], route = [], stops = [];
 
 async function calView() {
-  const [ev, plans] = await Promise.all([api('events'), api('plans')]);
+  const [ev, plans] = await Promise.all([api('events'), api('plans/appoints?month=' + ymd(month).slice(0, 7))]);
   items = ev.map(e => ({...e, kind: 'นัดสำคัญ'}));
   plans.filter(p => p.status !== 'ปิดเคส').forEach(p => [[p.appoint, 'นัดสอบเคส'], [p.next_date, 'นัดติดตาม']].forEach(([d, kind]) => {
     if (d) items.push({date: d.slice(0,10), time: d.slice(11,16), kind, title: `${p.case_code} ${p.problem}`, detail: p.team.map(t => t.name).join(', ')});
@@ -30,7 +30,7 @@ function drawCal(day) {
       <div>ผู้ที่มองเห็น: ${who.map(([v,n]) => `<label><input type="checkbox" name="roles" value="${v}">${n} </label>`).join('')}</div>
       ${distSelect('', '', 'ทุกอำเภอ', '')}<button>บันทึกนัด</button></form>` : '');
 }
-function shiftMonth(n) { month = new Date(month.getFullYear(), month.getMonth()+n, 1); drawCal(); }
+function shiftMonth(n) { month = new Date(month.getFullYear(), month.getMonth()+n, 1); calView(); }
 async function addEvent(e) {
   e.preventDefault();
   const f = new FormData(e.target);
@@ -54,7 +54,7 @@ async function tripView() {
 // เรียงจุดถัดไปที่ใกล้ที่สุด (ระยะเส้นตรง ไม่ใช่ระยะตามถนน)
 function makeRoute(lat, lng) {
   const ids = [...document.querySelectorAll('.st:checked')].map(e => +e.value);
-  const left = stops.filter(p => ids.includes(p.id));
+  const left = stops.filter(p => ids.includes(p.id) && p.lat != null);
   if (!left.length) return alert('เลือกเคสอย่างน้อย 1 รายการ');
   let at = lat == null ? left[0] : {lat, lng};
   const order = [];

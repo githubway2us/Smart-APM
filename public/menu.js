@@ -16,10 +16,10 @@ nav{display:none!important}main{padding-bottom:96px}
 
 const menus = () => [
   ['home','🏠', staff ? 'ภาพรวม' : 'สถานะ'], ...(staff ? [['board','📊','Dashboard'], ['new','➕','เคสใหม่']] : []),
-  ['jobs','📋','งาน'], ['chat','💬','แชท'], ['cal','📅','ปฏิทิน'], ['trip','🧭','แผนเดินทาง'], ['place','📍','จุดพิกัด'],
+  ['jobs','📋','งาน'], ['chat','💬','แชท'], ['cal','📅','ปฏิทิน'], ['trip','🧭','แผนเดินทาง'], ['place','📍','จุดพิกัด'], ['lib','📚','คลังความรู้'], ['guide','📖','คู่มือ'],
   ...(me.role === 'admin' ? [['dash','📈','รายงาน'], ['acc','👥','บัญชี']] : []), ['me','👤','โปรไฟล์']];
 const DOCK = ['home','jobs','chat','cal'];
-const badgeOf = k => k === 'chat' ? note.chats.reduce((n, c) => n + c.n, 0) : k === 'jobs' ? note.jobs.length : k === 'trip' ? note.reports || 0 : 0;
+const badgeOf = k => k === 'chat' ? note.chats.reduce((n, c) => n + c.n, 0) : k === 'jobs' ? (note.jobsN ?? note.jobs.length) : k === 'trip' ? note.reports || 0 : 0;
 
 function buildMenu() {
   const all = menus();

@@ -16,6 +16,7 @@ function teamUI() {
     <div class="two"><select id="ts" onchange="loadTeam()"><option value="dist">เรียงตามระยะใกล้เคส</option><option value="name">เรียงตามชื่อ</option></select>
       <select id="tx" onchange="loadTeam()"><option value="0">ทุกระยะ</option>${[3,5,10,20,50].map(k => `<option value="${k}">ไม่เกิน ${k} กม.</option>`).join('')}</select></div>
     <label><input type="checkbox" id="tready" onchange="loadTeam()">เฉพาะที่สแตนด์บายอยู่</label>
+    <label><input type="checkbox" id="tnoprev" onchange="loadTeam()">ไม่รวมทีมเดิมของเคสที่ส่งกลับ</label>
     <input id="tq" type="search" placeholder="ค้นหาชื่อหรือรหัส" oninput="loadTeamSoon()">
     <div id="tl" style="max-height:360px;overflow:auto"></div>
     <div class="two">${btn('ใกล้สุด 5 คน','nearTeam(5)','alt')}${btn('เลือกที่แสดงทั้งหมด','allTeam()','alt')}${btn('ล้างที่เลือก','clearTeam()','alt')}</div>`)
@@ -30,12 +31,13 @@ async function loadTeam() {
   if (!$('#tl')) return;
   const r = await api('team/candidates', {case_ids: [...picks], district: $('#td').value, role: $('#tr').value, sort: $('#ts').value,
     radius: +$('#tx').value, ready: $('#tready').checked, q: $('#tq').value});
-  tRows = r.rows;
+  const prev = new Set(J.plans.filter(p => picks.has(p.case_id) && p.status === 'ส่งกลับแก้ไข').flatMap(p => p.team.map(t => t.code)));
+  tRows = r.rows.filter(u => !($('#tnoprev').checked && prev.has(u.code)));
   $('#tsum').innerHTML = `<small>เคสที่เลือก ${r.n} | พบ ${r.total} คน (แสดง ${tRows.length}) | เลือกทีมแล้ว <b>${teamSel.size}</b> คน<br>
     ${r.n ? (r.grouped ? 'เคสมาก: ระยะวัดถึงจุดกึ่งกลางกลุ่มเคส' : 'ระยะเส้นตรงถึงเคสที่เลือก (ไม่ใช่ระยะตามถนน)') : 'เลือกเคสด้านล่างเพื่อดูระยะทาง'}</small>`;
   const st = u => u.online ? '🟢 ออนไลน์' : u.ready ? '⚪ สแตนด์บาย' : '⚫ ไม่ได้สแตนด์บาย';
   $('#tl').innerHTML = tRows.map(u => `<label class="row"><input type="checkbox" ${teamSel.has(u.id) ? 'checked' : ''} onchange="tpick(${u.id},this.checked)">
-    <div><b>${esc(u.name)}</b> ${ROLE[u.role]} ${esc(u.code)}<br><small>อ.${esc(u.district || '-')} ${esc(u.area)} | งานค้าง ${u.load} | ${st(u)}</small><br>
+    <div><b>${esc(u.name)}</b> ${ROLE[u.role]} ${esc(u.code)}${prev.has(u.code) ? ' <b style="color:#d50000">ทีมเดิม</b>' : ''}<br><small>อ.${esc(u.district || '-')} ${esc(u.area)} | งานค้าง ${u.load} | ${st(u)}</small><br>
     ${u.min == null ? `<small>${r.n ? 'ยังไม่ได้ตั้งจุดประจำพื้นที่' : ''}</small>`
       : u.per ? u.per.map(p => `<small>${esc(p.code)}: <b>${p.km.toFixed(1)} กม.</b></small>`).join('<br>')
       : `<small>ใกล้สุด <b>${u.min.toFixed(1)} กม.</b>${r.n > 1 ? ` | เฉลี่ย ${u.avg.toFixed(1)} กม.` : ''}</small>`}</div></label>`).join('') || 'ไม่พบผู้ปฏิบัติงานตามเงื่อนไข';

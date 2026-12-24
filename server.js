@@ -5,6 +5,8 @@ const crypto = require('crypto');
 const app = express();
 const db = new Database('apm.db');
 app.use('/api/plans/:id/visit', express.json({ limit: '8mb' }));
+app.use('/api/import', express.json({ limit: '10mb' }));
+app.use('/api/visits', express.json({ limit: '8mb' }));
 app.use(express.json({ limit: '100kb' }));
 const fs = require('fs');
 fs.mkdirSync('uploads', { recursive: true });
@@ -143,9 +145,10 @@ app.post('/api/plans', auth(...STAFF), (req, res) => {
   if (!c || !detail || !Array.isArray(team) || !team.length || !team.every(i => ok.get(i))) return bad(res, 'เลือกทีมและเขียนแผนงาน');
   // เคสเร่งด่วน: สั่งการได้ทันที หัวหน้าตรวจย้อนหลังจาก log
   const status = c.urgent ? 'มอบหมายแล้ว' : 'รออนุมัติ';
-  const id = db.prepare('INSERT INTO plans(case_id,team,detail,status,note) VALUES(?,?,?,?,?)')
-    .run(c.id, JSON.stringify(team), detail, status, c.urgent ? 'เร่งด่วน: สั่งการก่อนอนุมัติ' : '').lastInsertRowid;
+  const id = db.prepare('INSERT INTO plans(case_id,team,detail,status,note,at) VALUES(?,?,?,?,?,?)')
+    .run(c.id, JSON.stringify(team), detail, status, c.urgent ? 'เร่งด่วน: สั่งการก่อนอนุมัติ' : '', Date.now()).lastInsertRowid;
   db.prepare('UPDATE plans SET code=? WHERE id=?').run(`PLAN-${fy()}-${pad(id)}`, id);
+  db.prepare("UPDATE plans SET status='แทนที่แล้ว' WHERE case_id=? AND status='ส่งกลับแก้ไข' AND id!=?").run(c.id, id);
   setCase(c.id, status);
   log(req.user, 'สร้างแผน ' + id);
   res.json({ id });
@@ -153,9 +156,9 @@ app.post('/api/plans', auth(...STAFF), (req, res) => {
 
 app.get('/api/plans', auth(), (req, res) => {
   const u = req.user, staff = STAFF.includes(u.role);
-  const rows = db.prepare(`SELECT p.*, c.code case_code, c.problem, c.detail case_detail, c.needs, c.area, c.lat, c.lng
+  const rows = db.prepare(`SELECT p.*, c.code case_code, c.district, c.urgent, c.client_name, c.client_phone, c.address, c.problem, c.detail case_detail, c.needs, c.area, c.lat, c.lng
     FROM plans p JOIN cases c ON c.id=p.case_id ORDER BY p.id DESC`).all()
-    .filter(p => staff || (JSON.parse(p.team).includes(u.id) && !['รออนุมัติ', 'ส่งกลับแก้ไข', 'ปิดเคส'].includes(p.status)));
+    .filter(p => staff || (JSON.parse(p.team).includes(u.id) && !['รออนุมัติ', 'ส่งกลับแก้ไข', 'แทนที่แล้ว', 'ปิดเคส'].includes(p.status)));
   const who = db.prepare('SELECT code,name,phone FROM users WHERE id=?');
   res.json(rows.map(p => ({ ...p, team: JSON.parse(p.team).map(i => who.get(i)) })));
 });
@@ -225,27 +228,29 @@ app.post('/api/chat', auth(), (req, res) => {
 });
 
 app.get('/api/report', auth('admin'), (req, res) => {
+  const type = String(req.query.type || 'sum'), full = type === 'case';
   const from = req.query.from ? Date.parse(req.query.from + 'T00:00:00+07:00') : 0;
   const to = req.query.to ? Date.parse(req.query.to + 'T23:59:59.999+07:00') : Infinity;
   const inRange = t => (!from && to === Infinity) || (t >= from && t <= to);
-  const visits = db.prepare('SELECT v.*, u.code, u.name FROM visits v JOIN users u ON u.id=v.user_id ORDER BY v.at').all()
-    .map(v => ({ ...v, photos: JSON.parse(v.photos) }));
-  const cases = db.prepare('SELECT * FROM cases ORDER BY id').all()
-    .filter(c => inRange(c.at) || visits.some(v => v.case_id === c.id && inRange(v.at)))
-    .map(c => ({ ...c, visits: visits.filter(v => v.case_id === c.id) }));
-  const plans = db.prepare('SELECT * FROM plans').all().map(p => ({ ...p, team: JSON.parse(p.team) }));
+  const vrows = db.prepare(`SELECT v.id, v.case_id, v.user_id, v.at${full ? ', v.detail, v.photos' : ''}, u.code, u.name FROM visits v JOIN users u ON u.id=v.user_id ORDER BY v.at`).all();
+  const byCase = new Map(), byUser = new Map();
+  vrows.forEach(v => { if (full) v.photos = JSON.parse(v.photos); (byCase.get(v.case_id) || byCase.set(v.case_id, []).get(v.case_id)).push(v); (byUser.get(v.user_id) || byUser.set(v.user_id, []).get(v.user_id)).push(v); });
+  const crow = full ? db.prepare('SELECT * FROM cases WHERE code=? OR CAST(id AS TEXT)=?').all(String(req.query.case), String(req.query.case))
+    : db.prepare('SELECT id, code, source, problem, area, district, urgent, status, at, assigned_at FROM cases ORDER BY id').all();
+  const cases = crow.filter(c => full || inRange(c.at) || (byCase.get(c.id) || []).some(v => inRange(v.at))).map(c => ({ ...c, visits: byCase.get(c.id) || [] }));
+  const ids = new Set(cases.map(c => c.id)), jobs = new Map();
+  db.prepare("SELECT case_id, team FROM plans WHERE status NOT IN ('ส่งกลับแก้ไข','แทนที่แล้ว')").all()
+    .forEach(p => { if (ids.has(p.case_id)) JSON.parse(p.team).forEach(i => jobs.set(i, (jobs.get(i) || 0) + 1)); });
+  const duty = new Map(); db.prepare('SELECT * FROM duty').all().forEach(d => (duty.get(d.user_id) || duty.set(d.user_id, []).get(d.user_id)).push(d));
   const users = db.prepare("SELECT * FROM users WHERE role!='admin'").all().map(u => {
-    const mine = visits.filter(v => v.user_id === u.id && inRange(v.at));
-    const minutes = db.prepare('SELECT * FROM duty WHERE user_id=?').all(u.id)
-      .reduce((t, d) => t + Math.max(0, Math.min(d.end || Date.now(), to) - Math.max(d.start, from)), 0) / 60000;
-    return { ...pub(u), jobs: plans.filter(p => p.team.includes(u.id) && cases.some(c => c.id === p.case_id)).length,
-      visits: mine.length, cases: new Set(mine.map(v => v.case_id)).size, hours: minutes / 60 };
+    const mineV = (byUser.get(u.id) || []).filter(v => inRange(v.at));
+    const minutes = (duty.get(u.id) || []).reduce((t, d) => t + Math.max(0, Math.min(d.end || Date.now(), to) - Math.max(d.start, from)), 0) / 60000;
+    return { ...pub(u), jobs: jobs.get(u.id) || 0, visits: mineV.length, cases: new Set(mineV.map(v => v.case_id)).size, hours: minutes / 60 };
   });
-  // แนบรูปเฉพาะรายงานรายเคส
-  if (req.query.photos === '1') cases.filter(c => String(c.id) === req.query.case).forEach(c => c.visits.forEach(v => {
+  if (full && req.query.photos === '1') cases.forEach(c => c.visits.forEach(v => {
     v.images = v.photos.filter(n => fs.existsSync('uploads/' + n)).map(n => 'data:image/jpeg;base64,' + fs.readFileSync('uploads/' + n, 'base64'));
   }));
-  log(req.user, 'ออกรายงาน ' + String(req.query.type));
+  log(req.user, 'ออกรายงาน ' + type);
   res.json({ cases, users });
 });
 
@@ -258,5 +263,12 @@ require('./calendar')({ app, db, auth, bad, log });
 require('./accounts')({ app, db, auth, bad, log });
 
 require('./team')({ app, db, auth });
+
+require('./import')({ app, db, auth, bad, coord, log, fy, pad });
+require('./routes')({ app, auth, bad });
+require('./trips')({ app, db, auth, bad, log });
+require('./visits')({ app, db, auth, bad, log });
+require('./scale')({ app, db, auth, bad, log });
+require('./library')({ app, db, auth, bad, log });
 
 app.listen(process.env.PORT || 3000, () => console.log('http://localhost:' + (process.env.PORT || 3000)));

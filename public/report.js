@@ -6,7 +6,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 
 const dashForm = () => `<div class="card noprint"><h3>แดชบอร์ดและรายงาน</h3>
   <select id="type" onchange="makeReport()"><option value="sum">สรุปผลการดำเนินงาน</option><option value="case">รายงานรายเคส</option><option value="staff">รายงานกำลังพล</option></select>
-  <select id="rcase" onchange="makeReport()">${cases.map(c => `<option value="${c.id}">${esc(c.code)} ${esc(c.problem)}</option>`).join('')}</select>
+  <input id="rcase" placeholder="เลขเคส เช่น CASE-2570-00001" onchange="makeReport()">
   <label>ตั้งแต่<input type="date" id="from" onchange="makeReport()"></label><label>ถึง<input type="date" id="to" onchange="makeReport()"></label>
   <label><input type="checkbox" id="hide" onchange="makeReport()">ปกปิดรูปและข้อความรายละเอียด</label>
   ${btn('ส่งออก Word','toWord()')}${btn('พิมพ์ / บันทึก PDF','window.print()','alt')}</div>
@@ -49,17 +49,17 @@ async function makeReport() {
       ['จำนวนครั้งการเยี่ยมสะสมของเคสในรายงาน', cs.reduce((n, c) => n + c.visits.length, 0)]]);
     h += group(cs, 'status', 'สถานะ') + group(cs, 'problem', 'ประเภทปัญหา') + group(cs, 'district', 'อำเภอ') + group(cs, 'area', 'ตำบล') + group(cs, 'source', 'แหล่งข้อมูล');
     h += '<h3>ผลการปฏิบัติงานรายบุคคล</h3>' + table(['ชื่อ','ประเภท','งานที่ได้รับ','ครั้งที่บันทึกเยี่ยม','จำนวนเคส','ชั่วโมงสแตนด์บาย'],
-      workers.map(u => [esc(u.name), ROLE[u.role], u.jobs, u.visits, u.cases, u.hours.toFixed(1)]));
+      workers.filter(u => u.jobs || u.visits).sort((a, b) => b.visits - a.visits).slice(0, 100).map(u => [esc(u.name), ROLE[u.role], u.jobs, u.visits, u.cases, u.hours.toFixed(1)])) + '<small>แสดง 100 อันดับแรกที่มีงานหรือการเยี่ยม</small>';
     h += '<h3>บทวิเคราะห์และข้อเสนอ</h3><p>(พิมพ์เพิ่มตรงนี้ เช่น ผลก่อนใช้ระบบเทียบหลังใช้ระบบ ปัญหาที่พบ และการขยายผล)</p>';
   }
   if (type === 'staff') {
     h += `<h3>รายงานกำลังพล ทั้งหมด ${us.length} คน</h3>` + table(['ประเภท','ทั้งหมด','ใช้งาน','กำลังสแตนด์บาย'], ['apm','mun','officer','head'].map(r => {
       const x = us.filter(u => u.role === r);
       return [ROLE[r], x.length, x.filter(u => u.status === 'active').length, x.filter(u => u.status === 'active' && u.ready).length];
-    })) + table(['รหัส','ชื่อ','ประเภท','พื้นที่','โทร','สถานะบัญชี'], us.map(u => [esc(u.code || '-'), esc(u.name), ROLE[u.role] || '-', esc(u.area), esc(u.phone), u.status === 'active' ? 'ใช้งาน' : u.status === 'pending' ? 'รออนุมัติ' : 'ระงับ']));
+    })) + table(['รหัส','ชื่อ','ประเภท','พื้นที่','โทร','สถานะบัญชี'], us.slice(0, 500).map(u => [esc(u.code || '-'), esc(u.name), ROLE[u.role] || '-', esc(u.area), esc(u.phone), u.status === 'active' ? 'ใช้งาน' : u.status === 'pending' ? 'รออนุมัติ' : 'ระงับ']));
   }
   if (type === 'case') {
-    const c = cs.find(x => String(x.id) === $('#rcase').value);
+    const c = cs[0];
     const text = v => hide ? '(ปกปิด)' : esc(v || '-');
     h += !c ? '<p>ไม่พบเคสในช่วงเวลานี้</p>' : `<h3>รายงานเคส ${esc(c.code)}</h3>` + table(['หัวข้อ','รายละเอียด'], [
       ['ประเภทปัญหา', esc(c.problem)], ['แหล่งข้อมูล', esc(c.source)], ['อำเภอ', esc(c.district)], ['ตำบล', esc(c.area)], ['วันที่รับเรื่อง', date(c.at)],
