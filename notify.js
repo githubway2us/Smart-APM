@@ -9,15 +9,16 @@ module.exports = ({ app, db, auth }) => {
       LEFT JOIN reads r ON r.user_id=? AND r.thread=c.thread
       WHERE c.user_id!=? AND c.id>COALESCE(r.last,0) AND (? OR c.thread=?) GROUP BY c.thread`)
       .all(u.id, u.id, staff(u) ? 1 : 0, u.id);
-    let jobs;
+    let jobs = [], jobsN = 0;
     if (staff(u)) {
       const want = u.role === 'head' ? ['รออนุมัติ', 'รอตรวจผล'] : ['รอมอบหมาย', 'ส่งกลับแก้ไข'];
-      jobs = db.prepare('SELECT id, status FROM cases WHERE status IN (?,?)').all(...want);
+      jobsN = db.prepare('SELECT COUNT(*) n FROM cases WHERE status IN (?,?)').get(...want).n;
     } else {
-      jobs = db.prepare("SELECT id, status, team FROM plans WHERE status='มอบหมายแล้ว'").all().filter(p => JSON.parse(p.team).includes(u.id));
+      jobs = db.prepare(`SELECT p.id FROM plans p WHERE p.status='มอบหมายแล้ว' AND instr(',' || replace(replace(replace(p.team,'[',''),']',''),' ','') || ',', ',${Number(u.id)},') > 0`).all().map(p => p.id + ':มอบหมายแล้ว');
+      jobsN = jobs.length;
     }
-    const reports = u.role === 'head' ? db.prepare('SELECT COUNT(*) n FROM reports WHERE ack_at IS NULL').get().n : 0;
-    res.json({ chats, reports, jobs: jobs.map(j => `${j.id}:${j.status}`) });
+    const reports = u.role === 'head' ? db.prepare("SELECT COUNT(*) n FROM reports WHERE ack_at IS NULL AND COALESCE(status,'sent')='sent'").get().n : 0;
+    res.json({ chats, reports, jobsN, jobs });
   });
 
   app.post('/api/chat/read', auth(), (req, res) => {

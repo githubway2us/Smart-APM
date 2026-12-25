@@ -23,16 +23,16 @@ async function accView() {
   const q = new URLSearchParams(acc), d = await api('accounts?' + q);
   accRows = d.rows; accTotal = d.total; accSel.clear();
   const sel = (k, opts) => `<select onchange="acc.${k}=this.value;acc.page=0;accView()">${opts.map(([v, n]) => `<option value="${v}" ${acc[k] === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
-  const st = {pending: 'รออนุมัติ', active: 'ใช้งาน', suspended: 'ระงับ'};
+  const st = {pending: 'รออนุมัติ', active: 'ใช้งาน', suspended: 'ระงับ', deleted: 'ลบแล้ว'};
   $('#view').innerHTML = card(`<h3>บัญชีผู้ใช้ รออนุมัติ ${d.pending} | พบ ${d.total}</h3>
     <input type="search" placeholder="ค้นหาชื่อ ชื่อผู้ใช้ หรือรหัส" value="${esc(acc.q)}" onchange="acc.q=this.value;acc.page=0;accView()">
     ${sel('status', [['','ทุกสถานะ'], ...Object.entries(st)])}${sel('role', [['','ทุกบทบาท'], ['apm','อพม.'], ['mun','เทศบาล'], ['officer','เจ้าหน้าที่ พมจ.'], ['head','หัวหน้า']])}
     ${sel('district', [['','ทุกอำเภอ'], ...AMP.map(a => [a, a])])}
-    <div class="two">${btn('เลือกทั้งหน้า','selPage()','alt')}${btn('อนุมัติที่เลือก','bulkAcc(`active`)')}${btn('ระงับที่เลือก','bulkAcc(`suspended`)','alt')}</div>`)
+    <div class="two">${btn('เลือกทั้งหน้า','selPage()','alt')}${btn('อนุมัติที่เลือก','bulkAcc(`active`)')}${btn('ระงับที่เลือก','bulkAcc(`suspended`)','alt')}</div>${btn('ลบที่เลือก','delUsers(accSel)','alt')}`)
     + card(d.rows.map(u => `<div class="row"><input type="checkbox" id="s${u.id}" onchange="this.checked?accSel.add(${u.id}):accSel.delete(${u.id})">
       <div style="flex:1"><b>${esc(u.name)}</b> ${st[u.status]}<br><small>${esc(u.code || 'รอออกรหัส')} | ${esc(u.username)} | อ.${esc(u.district || '-')} ${esc(u.phone)}</small>
-      <select id="r${u.id}">${['apm','mun','officer','head'].map(r => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${ROLE[r]}</option>`).join('')}</select>
-      ${btn(u.status === 'active' ? 'บันทึกบทบาท' : 'อนุมัติ', `setUser(${u.id},'active')`)}${btn('ระงับ',`setUser(${u.id},'suspended')`,'alt')}${btn('รีเซ็ตรหัส',`resetPass(${u.id})`,'alt')}</div></div>`).join('') || 'ไม่พบบัญชี')
+      ${u.status === 'deleted' ? '' : `<select id="r${u.id}">${['apm','mun','officer','head'].map(r => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${ROLE[r]}</option>`).join('')}</select>
+      ${btn(u.status === 'active' ? 'บันทึกบทบาท' : 'อนุมัติ', `setUser(${u.id},'active')`)}${btn('ระงับ',`setUser(${u.id},'suspended')`,'alt')}${btn('รีเซ็ตรหัส',`resetPass(${u.id})`,'alt')} ${btn('ลบบัญชี', `delUsers([${u.id}])`, 'alt')}`}</div></div>`).join('') || 'ไม่พบบัญชี')
     + card(`<div class="two">${btn('ก่อนหน้า','accPage(-1)','alt')}<span>${acc.page + 1}/${Math.max(1, Math.ceil(d.total / 30))}</span>${btn('ถัดไป','accPage(1)','alt')}</div>`);
 }
 function accPage(n) { acc.page = Math.max(0, Math.min(Math.ceil(accTotal / 30) - 1, acc.page + n)); accView(); }

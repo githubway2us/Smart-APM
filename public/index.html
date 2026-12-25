@@ -24,9 +24,9 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:6px;background:#fff;
 </head>
 <body>
 <header><b>Smart APM Connect</b><span id="who"></span></header>
-<div id="auth">
+<div id="auth"><center>
   <img id="logo" src="logo.png" alt="ตรากระทรวง พม." onerror="this.replaceWith(Object.assign(document.createElement('div'),{id:'logo',className:'logoph',textContent:'พม.'}))">
-  <h3>ระบบงานเยี่ยมบ้าน<br>กระทรวงการพัฒนาสังคมและความมั่นคงของมนุษย์</h3>
+  <h3>ระบบ สมาร์ท อพม.คอนเน็ค<br>สำนักงานพัฒนาสังคมและความมั่นคงของมนุษย์จังหวัดนครปฐม</h3></center>
   <form class="card" id="login">
     <input name="username" placeholder="ชื่อผู้ใช้" required><input name="password" type="password" placeholder="รหัสผ่าน" required>
     <button>เข้าสู่ระบบ</button></form>
@@ -72,14 +72,14 @@ $('#login').onsubmit = async e => {
   go('home');
   setInterval(() => { if (tab === 'chat') loadChat(); const el = $('#live'); if (el) el.textContent = mins(duty.since); }, 5000);
 };
-const dot = (x, color, text) => L.circleMarker([x.lat, x.lng], {color, radius:9, fillOpacity:.8}).bindPopup(esc(text)).addTo(layer);
+const dot = (x, color, text) => x.lat == null ? null : L.circleMarker([x.lat, x.lng], {color, radius:9, fillOpacity:.8}).bindPopup(esc(text)).addTo(layer);
 
 async function go(t) {
   tab = t; layer.clearLayers();
   $('#map').hidden = !['home','new'].includes(t);
   map.invalidateSize();
-  if (staff) [users, cases] = await Promise.all([api('users'), api('cases')]);
-  const plans = await api('plans');
+  if (staff) { users = t === 'chat' ? await api('users') : []; cases = []; }
+  const plans = staff ? [] : await api('plans');
   let h = '';
   if (t === 'home' && !staff) {
     duty = await api('duty');
@@ -120,9 +120,9 @@ async function go(t) {
         <label>รูปถ่าย (ไม่เกิน 4)<input type="file" id="f${p.id}" accept="image/*" multiple></label>
         <label>นัดติดตาม<input type="date" id="n${p.id}"></label>${btn('ส่งผลการเยี่ยม',`report(${p.id},this)`)}`;
       return card(`<h3>${esc(p.case_code)} ${esc(p.problem)}</h3><b>${esc(p.status)}</b>
-        <div>${esc(p.area)}</div><div>${esc(p.case_detail)}</div><div>ต้องการข้อมูล: ${esc(p.needs)}</div><div>ข้อสั่งการ: ${esc(p.detail)}</div>
+        <div>${esc(p.area)}</div><div>${esc(p.client_name)} ${esc(p.client_phone)}</div><div>${esc(p.address)}</div><div>${esc(p.case_detail)}</div><div>ต้องการข้อมูล: ${esc(p.needs)}</div><div>ข้อสั่งการ: ${esc(p.detail)}</div>
         <div>ทีม: ${p.team.map(x => esc(`${x.name} ${x.phone||''}`)).join(', ')}</div>${p.appoint?`<div>นัด: ${esc(p.appoint)}</div>`:''}${p.note?`<div>หมายเหตุ: ${esc(p.note)}</div>`:''}
-        <a target="_blank" href="https://www.google.com/maps?q=${+p.lat},${+p.lng}">นำทาง</a>
+        ${p.lat != null ? `<a target="_blank" href="https://www.google.com/maps?q=${+p.lat},${+p.lng}">นำทาง</a>` : 'ยังไม่มีพิกัด'}
         ${btn('ประวัติการเยี่ยม',`showHistory(${p.case_id},'h${p.id}')`,'alt')}<div id="h${p.id}"></div>${a}`);
     }).join('');
   }
@@ -200,5 +200,17 @@ async function send(e) { e.preventDefault(); await api('chat', {text: $('#text')
 <script src="accounts.js"></script>
 <script src="menu.js"></script>
 <script src="team.js"></script>
+<script src="library.js"></script>
+<script src="vsmart.js"></script>
+<script src="import.js"></script>
+<script src="trip.js"></script>
+<script src="visits.js"></script>
+<script src="guide.js"></script>
+<script src="desktop.js"></script>
+<script src="scale.js"></script>
+<script src="admin2.js"></script>
+<script src="cases.js"></script>
+<script src="reports2.js"></script>
+<script src="review.js"></script>
 </body>
 </html>

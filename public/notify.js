@@ -8,7 +8,7 @@ nav .arrow{position:sticky;z-index:2;flex:0 0 34px;background:#3d1426;color:#fff
 #warn{background:#fff3cd;border:2px solid #e0a100;font-weight:600}
 </style>`);
 document.body.insertAdjacentHTML('beforeend', '<div id="toasts" role="status"></div>');
-let seen = null, note = {chats: [], jobs: []};
+let seen = null, jobsPrev = 0, note = {chats: [], jobs: []};
 
 function toast(text, to) {
   const b = document.createElement('button');
@@ -21,7 +21,7 @@ function paint() {
   const unread = note.chats.reduce((n, c) => n + c.n, 0);
   document.querySelectorAll('nav button:not(.arrow)').forEach(b => {
     const key = b.getAttribute('onclick').split("'")[1];
-    const n = key === 'chat' ? unread : key === 'jobs' ? note.jobs.length : 0;
+    const n = key === 'chat' ? unread : key === 'jobs' ? (note.jobsN ?? note.jobs.length) : 0;
     b.dataset.label ??= b.textContent;
     b.innerHTML = b.dataset.label + (n ? `<span class="badge">${n > 99 ? '99+' : n}</span>` : '');
     b.classList.toggle('sel', key === tab);
@@ -32,19 +32,19 @@ function paint() {
     o.textContent = o.dataset.label + (c ? ` (ใหม่ ${c.n})` : '');
   });
   $('#warn')?.remove();
-  if (tab === 'jobs' && note.jobs.length) $('#view').insertAdjacentHTML('afterbegin', `<div class="card" id="warn">${
-    staff ? (me.role === 'head' ? 'มีงานรออนุมัติหรือรอตรวจผล' : 'มีเคสรอมอบหมายหรือส่งกลับแก้ไข') : 'มีแผนสั่งการใหม่ กรุณาลงวันนัด'} ${note.jobs.length} รายการ</div>`);
+  if (tab === 'jobs' && (note.jobsN ?? note.jobs.length)) $('#view').insertAdjacentHTML('afterbegin', `<div class="card" id="warn">${
+    staff ? (me.role === 'head' ? 'มีงานรออนุมัติหรือรอตรวจผล' : 'มีเคสรอมอบหมายหรือส่งกลับแก้ไข') : 'มีแผนสั่งการใหม่ กรุณาลงวันนัด'} ${note.jobsN ?? note.jobs.length} รายการ</div>`);
 }
 async function poll() {
   const r = await fetch('/api/notify', {headers: {Authorization: token}}).catch(() => null);
   if (!r?.ok) return;
   note = await r.json();
-  const now = new Set([...note.jobs, ...note.chats.map(c => `chat:${c.thread}:${c.last}`)]);
+  const now = new Set(note.chats.map(c => `chat:${c.thread}:${c.last}`));
   const fresh = [...now].filter(k => !seen?.has(k));
-  if (fresh.some(k => k.startsWith('chat:'))) toast('มีข้อความใหม่ในแชท', 'chat');
-  const jobs = fresh.filter(k => !k.startsWith('chat:')).length;
+  if (fresh.length) toast('มีข้อความใหม่ในแชท', 'chat');
+  const n = note.jobsN ?? note.jobs.length, jobs = seen ? Math.max(0, n - jobsPrev) : n;
   if (jobs) toast(`มีงานรอดำเนินการ${seen ? 'เข้ามาใหม่' : ''} ${jobs} รายการ`, 'jobs');
-  seen = now;
+  jobsPrev = n; seen = now;
   paint();
 }
 

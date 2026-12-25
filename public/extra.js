@@ -29,7 +29,7 @@ async function jobs() {
 }
 function mode(m) {
   jm = m;
-  const st = m === 'new' ? ['รอมอบหมาย','ส่งกลับแก้ไข','ปิดเคส'] : ['รออนุมัติ','มอบหมายแล้ว','นัดหมายแล้ว','รอตรวจผล','ปิดเคส','ส่งกลับแก้ไข'];
+  const st = m === 'new' ? ['รอมอบหมาย','ส่งกลับแก้ไข','ปิดเคส'] : ['รออนุมัติ','มอบหมายแล้ว','นัดหมายแล้ว','รอตรวจผล','ปิดเคส','ส่งกลับแก้ไข','แทนที่แล้ว'];
   $('#fs').innerHTML = st.map(s => `<option>${s}</option>`).join('');
   $('#bulk').innerHTML = m === 'new' ? card(`<details><summary>ทีมและข้อสั่งการ</summary><div style="max-height:200px;overflow:auto">${field().map(u => `<label style="display:block"><input type="checkbox" class="tm" value="${u.id}">${esc(u.name)} (${esc(u.district || '-')}) ${u.ready?'พร้อม':''}</label>`).join('')}</div>
       <label><input type="checkbox" id="split">แบ่งเคสให้คนละส่วน (ไม่ติ๊ก = ทุกคนร่วมทุกเคส)</label><textarea id="order" placeholder="ข้อสั่งการ"></textarea></details>
@@ -53,8 +53,8 @@ function draw() {
     if (jm === 'plan' && me.role === 'head' && x.status === 'รออนุมัติ') a += btn('ส่งกลับ',`act(${x.id},'reject','note','เหตุผล')`,'alt');
     if (jm === 'plan' && me.role === 'head' && x.status === 'รอตรวจผล') a += btn('ปิดเคส',`act(${x.id},'close')`) + btn('ติดตามต่อ',`act(${x.id},'follow','next_date','วันนัด (ปปปป-ดด-วว)')`,'alt');
     return `<div class="row">${canPick ? `<input type="checkbox" ${picks.has(x.id)?'checked':''} onchange="pick(${x.id},this.checked)">` : ''}
-      <details style="flex:1"><summary>${c.urgent?'<b>ด่วน</b> ':''}${esc(c.code)} ${esc(c.problem)}<br><small>อ.${esc(c.district || '-')} ${esc(c.area)}</small></summary>
-      <div>${esc(c.detail)}</div>${x.team ? `<div>ทีม: ${x.team.map(t => esc(t.name)).join(', ')}<br>ข้อสั่งการ: ${esc(x.detail)}</div>` : ''}${a}<div id="j${x.id}"></div></details></div>`;
+      <details style="flex:1"><summary>${c.status==='ส่งกลับแก้ไข'&&!x.team?'<b style="color:#d50000">↩ ส่งกลับแก้ไข</b> ':''}${c.urgent?'<b>ด่วน</b> ':''}${esc(c.code)} ${esc(c.problem)}<br><small>อ.${esc(c.district || '-')} ${esc(c.area)}</small></summary>
+      <div>${esc(c.detail)}</div>${retBlock(c)}${x.team ? `<div>ทีม: ${x.team.map(t => esc(t.name)).join(', ')}<br>ข้อสั่งการ: ${esc(x.detail)}</div>` : ''}${a}<div id="j${x.id}"></div></details></div>`;
   }).join('') + `<div class="two">${btn('ก่อนหน้า',`turn(-1)`,'alt')}<span>${page+1}/${pages}</span>${btn('ถัดไป',`turn(1)`,'alt')}</div>`);
 }
 function turn(n) { page = Math.max(0, Math.min(Math.ceil(shown.length/50)-1, page+n)); draw(); }
@@ -115,4 +115,16 @@ async function resetPass(id) {
   if (!confirm('รีเซ็ตรหัสผ่านบัญชีนี้?')) return;
   const {temp} = await api(`users/${id}/reset`, {});
   prompt('รหัสชั่วคราว (แสดงครั้งเดียว คัดลอกแจ้งเจ้าของบัญชี)', temp);
+}
+
+// เคสที่ถูกส่งกลับ: แสดงเหตุผล ข้อสั่งการเดิม และทีมเดิม เพื่อแก้ไขหรือมอบหมายให้คนอื่น
+function retBlock(c) {
+  const p = c.status === 'ส่งกลับแก้ไข' && (J.plans || []).find(q => q.case_id === c.id && q.status === 'ส่งกลับแก้ไข');
+  return p ? `<div class="m" style="border-left:4px solid #d50000"><b>↩ ส่งกลับแก้ไข</b><br>เหตุผล: ${esc(p.note || '-')}<br>ข้อสั่งการเดิม: ${esc(p.detail)}<br>
+    ทีมเดิม: ${p.team.map(t => esc(t.name)).join(', ')}<br>${btn('นำข้อสั่งการเดิมมาแก้ไข', `useOrder(${p.id})`, 'alt')}</div>` : '';
+}
+function useOrder(pid) {
+  const p = J.plans.find(q => q.id === pid);
+  if (!$('#order')) return alert('เปิดหน้าสร้างแผนก่อน');
+  $('#order').value = p.detail.replace(/\nกำหนดแล้วเสร็จ:.*$/, ''); $('#order').scrollIntoView({block: 'center'});
 }

@@ -29,9 +29,10 @@ module.exports = ({ app, db, auth, hash, verify, sessions, bad, coord, log, fy, 
       const c = db.prepare("SELECT * FROM cases WHERE id=? AND status IN ('รอมอบหมาย','ส่งกลับแก้ไข','ปิดเคส')").get(id);
       if (!c) return;
       const status = c.urgent ? 'มอบหมายแล้ว' : 'รออนุมัติ';
-      const pid = db.prepare('INSERT INTO plans(case_id,team,detail,status,note) VALUES(?,?,?,?,?)')
-        .run(c.id, JSON.stringify(split ? [team[n % team.length]] : team), detail, status, c.urgent ? 'เร่งด่วน: สั่งการก่อนอนุมัติ' : '').lastInsertRowid;
+      const pid = db.prepare('INSERT INTO plans(case_id,team,detail,status,note,at) VALUES(?,?,?,?,?,?)')
+        .run(c.id, JSON.stringify(split ? [team[n % team.length]] : team), detail, status, c.urgent ? 'เร่งด่วน: สั่งการก่อนอนุมัติ' : '', Date.now()).lastInsertRowid;
       db.prepare('UPDATE plans SET code=? WHERE id=?').run(`PLAN-${fy()}-${pad(pid)}`, pid);
+      db.prepare("UPDATE plans SET status='แทนที่แล้ว' WHERE case_id=? AND status='ส่งกลับแก้ไข' AND id!=?").run(c.id, pid);
       setCase(c.id, status); n++;
     }))();
     log(req.user, 'สร้างแผนแบบกลุ่ม ' + n);

@@ -7,7 +7,7 @@ module.exports = ({ app, db, auth }) => {
   app.post('/api/team/candidates', auth('admin', 'officer', 'head'), (req, res) => {
     const { district = '', role = '', sort = 'dist', radius = 0, ready = false, q = '' } = req.body;
     const ids = (Array.isArray(req.body.case_ids) ? req.body.case_ids : []).slice(0, 1000).map(Number).filter(Number.isFinite);
-    const cs = ids.length ? db.prepare(`SELECT code, lat, lng FROM cases WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids) : [];
+    const cs = ids.length ? db.prepare(`SELECT code, lat, lng FROM cases WHERE lat IS NOT NULL AND id IN (${ids.map(() => '?').join(',')})`).all(...ids) : [];
     // เคสมากกว่า 30 เคส วัดระยะถึงจุดกึ่งกลางกลุ่มเคสแทน เพื่อไม่ให้ช้า
     const grouped = cs.length > 30;
     const pts = grouped ? [{ lat: cs.reduce((s, c) => s + c.lat, 0) / cs.length, lng: cs.reduce((s, c) => s + c.lng, 0) / cs.length }] : cs;
