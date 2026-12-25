@@ -4,7 +4,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 @media print{header,nav,#map,.noprint{display:none!important}body{background:#fff}main{max-width:none;padding:0}.card{border:0;padding:0}#report{overflow:visible}tr,img{break-inside:avoid}}
 </style>`);
 
-const dashForm = () => `<div class="card noprint"><h3>แดชบอร์ดและรายงาน</h3>
+var dashForm = () => `<div class="card noprint"><h3>แดชบอร์ดและรายงาน</h3>
   <select id="type" onchange="makeReport()"><option value="sum">สรุปผลการดำเนินงาน</option><option value="case">รายงานรายเคส</option><option value="staff">รายงานกำลังพล</option></select>
   <input id="rcase" placeholder="เลขเคส เช่น CASE-2570-00001" onchange="makeReport()">
   <label>ตั้งแต่<input type="date" id="from" onchange="makeReport()"></label><label>ถึง<input type="date" id="to" onchange="makeReport()"></label>

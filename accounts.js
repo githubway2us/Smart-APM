@@ -16,9 +16,9 @@ module.exports = ({ app, db, auth, bad, log }) => {
 
   app.get('/api/accounts', auth('admin'), (req, res) => {
     const { q = '', status = '', role = '', district = '' } = req.query, page = Math.max(0, Number(req.query.page) || 0);
-    const where = `role!='admin' AND (?='' OR status=?) AND (?='' OR role=?) AND (?='' OR district=?)
+    const where = `role!='admin' AND (status!='deleted' OR ?='deleted') AND (?='' OR status=?) AND (?='' OR role=?) AND (?='' OR district=?)
       AND (?='' OR name LIKE ? OR username LIKE ? OR code LIKE ?)`;
-    const like = `%${q}%`, args = [status, status, role, role, district, district, q, like, like, like];
+    const like = `%${q}%`, args = [status, status, status, role, role, district, district, q, like, like, like];
     res.json({
       total: db.prepare(`SELECT COUNT(*) n FROM users WHERE ${where}`).get(...args).n,
       pending: db.prepare("SELECT COUNT(*) n FROM users WHERE status='pending'").get().n,
@@ -31,7 +31,7 @@ module.exports = ({ app, db, auth, bad, log }) => {
     if (!Array.isArray(ids) || ids.length > 500 || !['active', 'suspended'].includes(status)) return bad(res, 'ข้อมูลไม่ถูกต้อง');
     let n = 0;
     db.transaction(() => ids.forEach(id => {
-      const u = db.prepare("SELECT * FROM users WHERE id=? AND role!='admin' AND id!=?").get(id, req.user.id);
+      const u = db.prepare("SELECT * FROM users WHERE id=? AND role!='admin' AND id!=? AND status!='deleted'").get(id, req.user.id);
       if (!u) return;
       const code = u.code || `${PREFIX[u.role]}-${String(u.id).padStart(5, '0')}`;
       db.prepare('UPDATE users SET status=?, code=? WHERE id=?').run(status, code, u.id); n++;

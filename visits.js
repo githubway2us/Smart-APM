@@ -4,8 +4,8 @@ module.exports = ({ app, db, auth, bad, log }) => {
   for (const c of ['edited_at INTEGER', 'edited_by INTEGER']) try { db.exec(`ALTER TABLE visits ADD COLUMN ${c}`); } catch {}
   const check = (req, res) => {
     const v = db.prepare('SELECT * FROM visits WHERE id=?').get(req.params.id);
-    if (!v || (req.user.role !== 'admin' && v.user_id !== req.user.id)) { res.status(403).json({ error: 'ไม่มีสิทธิ์' }); return null; }
-    if (req.user.role !== 'admin' && db.prepare("SELECT 1 FROM cases WHERE id=? AND status='ปิดเคส'").get(v.case_id)) { bad(res, 'เคสถูกปิดแล้ว แก้ไขไม่ได้ ติดต่อแอดมิน'); return null; }
+    if (!v || (!['admin', 'head'].includes(req.user.role) && v.user_id !== req.user.id)) { res.status(403).json({ error: 'ไม่มีสิทธิ์' }); return null; }
+    if (!['admin', 'head'].includes(req.user.role) && db.prepare("SELECT 1 FROM cases WHERE id=? AND status='ปิดเคส'").get(v.case_id)) { bad(res, 'เคสถูกปิดแล้ว แก้ไขไม่ได้ ติดต่อแอดมิน'); return null; }
     return v;
   };
   const unlink = names => names.forEach(n => { try { fs.unlinkSync('uploads/' + n); } catch {} });

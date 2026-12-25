@@ -12,7 +12,7 @@ showHistory = async function (id, box = 'hist') {
   $('#' + box).innerHTML = list.map(v => `<div class="m" id="v${v.id}"><b>${new Date(v.at).toLocaleString('th-TH')}</b><br>ผู้ปฏิบัติงาน: ${esc(v.code)} ${esc(v.name)}<br>${esc(v.detail)}
     ${v.edited_at ? `<br><small>แก้ไขล่าสุด ${new Date(v.edited_at).toLocaleString('th-TH')}</small>` : ''}
     <div>${v.photos.map(n => `<img class="ph" data-n="${esc(n)}" alt="รูปเยี่ยมเคส">`).join('')}</div>
-    ${v.user_id === me.id || me.role === 'admin' ? btn('แก้ไข', `editVisit(${v.id},${+id},'${box}')`, 'alt') + btn('ลบ', `delVisit(${v.id},${+id},'${box}')`, 'alt') : ''}</div>`).join('') || 'ยังไม่มีประวัติ';
+    ${v.user_id === me.id || ['admin', 'head'].includes(me.role) ? btn('แก้ไข', `editVisit(${v.id},${+id},'${box}')`, 'alt') + btn('ลบ', `delVisit(${v.id},${+id},'${box}')`, 'alt') : ''}</div>`).join('') || 'ยังไม่มีประวัติ';
   loadImgs($('#' + box));
 };
 function editVisit(vid, caseId, box) {

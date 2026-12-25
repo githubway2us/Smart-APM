@@ -99,7 +99,7 @@ app.get('/api/users', auth(...STAFF), (req, res) => res.json(db.prepare('SELECT 
 app.post('/api/users/:id', auth('admin'), (req, res) => {
   const u = db.prepare('SELECT * FROM users WHERE id=?').get(req.params.id);
   const { status, role } = req.body;
-  if (!u || u.id === req.user.id || !['active', 'suspended'].includes(status) || !['apm', 'mun', 'officer', 'head'].includes(role)) return bad(res, 'ข้อมูลไม่ถูกต้อง');
+  if (!u || u.status === 'deleted' || u.id === req.user.id || !['active', 'suspended'].includes(status) || !['apm', 'mun', 'officer', 'head'].includes(role)) return bad(res, 'ข้อมูลไม่ถูกต้อง');
   const prefix = { apm: 'APM', mun: 'MUN', officer: 'OFF', head: 'HEAD' }[role];
   const code = u.code && u.code.startsWith(prefix) ? u.code : `${prefix}-${pad(u.id)}`;
   db.prepare('UPDATE users SET status=?, role=?, code=? WHERE id=?').run(status, role, code, u.id);
@@ -135,8 +135,8 @@ app.get('/api/cases/:id/nearest', auth(...STAFF), (req, res) => {
     .filter(u => u.km <= radius).sort((a, b) => a.km - b.km || a.load - b.load));
 });
 
-const setCase = (id, s) => db.prepare('UPDATE cases SET status=?, assigned_at=COALESCE(assigned_at,?) WHERE id=?')
-  .run(s, s === 'มอบหมายแล้ว' ? Date.now() : null, id);
+const setCase = (id, s) => db.prepare("UPDATE cases SET status=?, assigned_at=COALESCE(assigned_at,?), closed_at=CASE WHEN ?='ปิดเคส' THEN COALESCE(closed_at,?) ELSE NULL END WHERE id=?")
+  .run(s, s === 'มอบหมายแล้ว' ? Date.now() : null, s, Date.now(), id);
 
 app.post('/api/plans', auth(...STAFF), (req, res) => {
   const { case_id, team, detail } = req.body;
@@ -227,7 +227,7 @@ app.post('/api/chat', auth(), (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/report', auth('admin'), (req, res) => {
+app.get('/api/report', auth('admin', 'head'), (req, res) => {
   const type = String(req.query.type || 'sum'), full = type === 'case';
   const from = req.query.from ? Date.parse(req.query.from + 'T00:00:00+07:00') : 0;
   const to = req.query.to ? Date.parse(req.query.to + 'T23:59:59.999+07:00') : Infinity;
@@ -269,6 +269,9 @@ require('./routes')({ app, auth, bad });
 require('./trips')({ app, db, auth, bad, log });
 require('./visits')({ app, db, auth, bad, log });
 require('./scale')({ app, db, auth, bad, log });
+require('./backup')({ app, db, auth, bad, log, sessions });
+require('./manage')({ app, db, auth, bad, log, sessions, coord, setCase });
+require('./present')({ app, db, auth, bad });
 require('./library')({ app, db, auth, bad, log });
 
 app.listen(process.env.PORT || 3000, () => console.log('http://localhost:' + (process.env.PORT || 3000)));
